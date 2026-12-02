@@ -1,4 +1,4 @@
--- AssignMate MySQL / MariaDB schema
+    -- AssignMate MySQL / MariaDB schema
 --
 -- How to run:
 -- 1. Create/select the database in your hosting panel (phpMyAdmin).

@@ -32,6 +32,9 @@ let allTasks = [];
 let currentModalTask = null;
 let isEditMode = false;
 
+const USERS_PER_PAGE = 5;
+let userPage = 1;
+
 // Leave the rest of the file exactly the same...
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -237,75 +240,183 @@ async function loadUsers() {
         if (!response.ok) {
             console.error(`Users API error: ${response.status}`);
             allUsers = [];
+            renderUsers();
             return;
         }
         const data = await response.json();
         allUsers = Array.isArray(data) ? data : [];
-        const container = document.getElementById('user-container');
-        if (!container) return;
-
-        if (allUsers.length === 0) {
-            container.innerHTML = `
-                <div class="empty-state" id="user-empty">
-                    <div class="empty-icon">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="32" height="32">
-                            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                            <circle cx="9" cy="7" r="4"/>
-                            <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
-                        </svg>
-                    </div>
-                    <p>No team members yet &mdash; add one above!</p>
-                </div>`;
-            return;
-        }
-
-        container.innerHTML = allUsers.map(user => {
-            const connected = Boolean(user.google_connected);
-            const connectedEmail = user.google_email || user.email || 'Google account';
-            const googleAction = connected
-                ? `<div class="gmail-status connected" title="AssignMate sends this member's email from their connected Gmail account">
-                        <span class="gmail-status-dot"></span>
-                        <div class="gmail-status-copy">
-                            <div class="gmail-status-label">Gmail connected</div>
-                            <div class="gmail-status-email">${escapeHtml(connectedEmail)}</div>
-                        </div>
-                        <button class="gmail-reconnect" onclick="connectGoogle(${user.id})">Reconnect</button>
-                   </div>`
-                : `<button class="btn btn-ghost gmail-connect-btn" onclick="connectGoogle(${user.id})" title="Authorize Gmail sending for this member">
-                        <span class="gmail-mark">✉</span>
-                        Connect Google
-                   </button>`;
-
-            return `
-                <div class="user-row">
-                    <div class="user-identity">
-                        <div class="user-avatar" style="background-image: url('${user.avatar_url || ''}'); background-size: cover;">
-                            ${user.avatar_url ? '' : escapeHtml(user.name).charAt(0)}
-                        </div>
-                        <div class="user-info">
-                            <div class="user-row-name">${escapeHtml(user.name)}</div>
-                            <div class="user-email-line">
-                                <span>✉</span>
-                                <span>${escapeHtml(user.email || 'No email set')}</span>
-                            </div>
-                            <div class="user-skills">
-                                ${(user.skills || [user.skill]).map(sk => `<span class="tag">${escapeHtml(sk)}</span>`).join('')}
-                            </div>
-                            ${user.google_email && user.email && user.email.toLowerCase() !== user.google_email.toLowerCase()
-                                ? `<div class="tag" style="font-size: 0.72rem; color: var(--amber); margin-top: 4px;">⚠ Emails go to ${escapeHtml(user.email)} (not their Google account)</div>`
-                                : ''}
-                        </div>
-                    </div>
-                    <div class="user-actions">
-                        ${googleAction}
-                        ${isAdmin() ? `<button class="btn btn-ghost" onclick="deleteUser(${user.id})" style="color: #ef4444; border-color: #fca5a5;">Delete</button>` : ''}
-                    </div>
-                </div>
-            `;
-        }).join('');
+        renderUsers();
     } catch (err) {
         console.error("Error loading users:", err);
+        allUsers = [];
+        renderUsers();
     }
+}
+
+function handleUserFilter() {
+    userPage = 1;
+    renderUsers();
+}
+window.handleUserFilter = handleUserFilter;
+
+function goToUserPage(page) {
+    userPage = page;
+    renderUsers();
+    const container = document.getElementById('user-container');
+    if (container) container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+window.goToUserPage = goToUserPage;
+
+function getVisibleUsers() {
+    const users = Array.isArray(allUsers) ? allUsers.slice() : [];
+    const filterInput = document.getElementById('user-filter');
+    const term = filterInput ? filterInput.value.trim().toLowerCase() : '';
+
+    // When a filter is active, keep its order and skip pinning the signed-in member.
+    if (term) {
+        return users.filter(user => {
+            const skills = (Array.isArray(user.skills) && user.skills.length ? user.skills : [user.skill])
+                .filter(Boolean)
+                .join(' ');
+            return `${user.name || ''} ${user.email || ''} ${skills}`.toLowerCase().includes(term);
+        });
+    }
+
+    const sessionId = getSession()?.user?.id;
+    if (sessionId != null) {
+        users.sort((a, b) => {
+            if (a.id === sessionId) return -1;
+            if (b.id === sessionId) return 1;
+            return 0;
+        });
+    }
+    return users;
+}
+
+function renderUsers() {
+    const container = document.getElementById('user-container');
+    if (!container) return;
+
+    if (!Array.isArray(allUsers) || allUsers.length === 0) {
+        container.innerHTML = `
+            <div class="empty-state" id="user-empty">
+                <div class="empty-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="32" height="32">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                        <circle cx="9" cy="7" r="4"/>
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
+                    </svg>
+                </div>
+                <p>No team members yet &mdash; add one above!</p>
+            </div>`;
+        renderUserPagination(0, 1, 0, 0);
+        return;
+    }
+
+    const users = getVisibleUsers();
+    if (users.length === 0) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <div class="empty-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="32" height="32">
+                        <circle cx="11" cy="11" r="7"/>
+                        <path d="M21 21l-4.35-4.35"/>
+                    </svg>
+                </div>
+                <p>No team members match that filter.</p>
+            </div>`;
+        renderUserPagination(0, 1, 0, 0);
+        return;
+    }
+
+    const totalPages = Math.max(1, Math.ceil(users.length / USERS_PER_PAGE));
+    if (userPage > totalPages) userPage = totalPages;
+    if (userPage < 1) userPage = 1;
+
+    const start = (userPage - 1) * USERS_PER_PAGE;
+    const pageUsers = users.slice(start, start + USERS_PER_PAGE);
+
+    container.innerHTML = pageUsers.map(renderUserRow).join('');
+    renderUserPagination(users.length, totalPages, start, pageUsers.length);
+}
+
+function renderUserRow(user) {
+    const connected = Boolean(user.google_connected);
+    const canManageGoogle = isAdmin() || user.id === getSession()?.user?.id;
+    const connectedEmail = user.google_email || user.email || 'Google account';
+    const googleAction = connected
+        ? `<div class="gmail-status connected" title="AssignMate sends this member's email from their connected Gmail account">
+                <span class="gmail-status-dot"></span>
+                <div class="gmail-status-copy">
+                    <div class="gmail-status-label">Gmail connected</div>
+                    <div class="gmail-status-email">${escapeHtml(connectedEmail)}</div>
+                </div>
+                <button class="gmail-reconnect" onclick="connectGoogle(${user.id})">Reconnect</button>
+           </div>`
+        : `<button class="btn btn-ghost gmail-connect-btn" onclick="connectGoogle(${user.id})" title="Authorize Gmail sending for this member">
+                <span class="gmail-mark">✉</span>
+                Connect Google
+           </button>`;
+
+    return `
+        <div class="user-row">
+            <div class="user-identity">
+                <div class="user-avatar" style="background-image: url('${user.avatar_url || ''}'); background-size: cover;">
+                    ${user.avatar_url ? '' : escapeHtml(user.name).charAt(0)}
+                </div>
+                <div class="user-info">
+                    <div class="user-row-name">${escapeHtml(user.name)}</div>
+                    <div class="user-email-line">
+                        <span>✉</span>
+                        <span>${escapeHtml(user.email || 'No email set')}</span>
+                    </div>
+                    <div class="user-skills">
+                        ${(user.skills || [user.skill]).map(sk => `<span class="tag">${escapeHtml(sk)}</span>`).join('')}
+                    </div>
+                    ${user.google_email && user.email && user.email.toLowerCase() !== user.google_email.toLowerCase()
+                        ? `<div class="tag" style="font-size: 0.72rem; color: var(--amber); margin-top: 4px;">⚠ Emails go to ${escapeHtml(user.email)} (not their Google account)</div>`
+                        : ''}
+                </div>
+            </div>
+            <div class="user-actions">
+                ${canManageGoogle ? googleAction : ''}
+                ${isAdmin() ? `<button class="btn btn-ghost" onclick="deleteUser(${user.id})" style="color: #ef4444; border-color: #fca5a5;">Delete</button>` : ''}
+            </div>
+        </div>
+    `;
+}
+
+function renderUserPagination(total, totalPages, start, count) {
+    const pagination = document.getElementById('user-pagination');
+    if (!pagination) return;
+
+    if (total === 0) {
+        pagination.hidden = true;
+        pagination.innerHTML = '';
+        return;
+    }
+
+    const end = start + count;
+    const pageNumbers = [];
+    for (let p = 1; p <= totalPages; p++) {
+        if (totalPages <= 7 || p === 1 || p === totalPages || Math.abs(p - userPage) <= 1) {
+            pageNumbers.push(p);
+        } else if (pageNumbers[pageNumbers.length - 1] !== '…') {
+            pageNumbers.push('…');
+        }
+    }
+
+    pagination.hidden = false;
+    pagination.innerHTML = `
+        <span class="pagination-info">Showing ${start + 1}–${end} of ${total}</span>
+        <div class="pagination-controls">
+            <button type="button" class="pagination-btn" onclick="goToUserPage(${userPage - 1})" ${userPage === 1 ? 'disabled' : ''} aria-label="Previous page">‹</button>
+            ${pageNumbers.map(p => p === '…'
+                ? `<span class="pagination-ellipsis">…</span>`
+                : `<button type="button" class="pagination-btn ${p === userPage ? 'active' : ''}" onclick="goToUserPage(${p})" ${p === userPage ? 'aria-current="page"' : ''}>${p}</button>`
+            ).join('')}
+            <button type="button" class="pagination-btn" onclick="goToUserPage(${userPage + 1})" ${userPage === totalPages ? 'disabled' : ''} aria-label="Next page">›</button>
+        </div>`;
 }
 
 async function addUser() {

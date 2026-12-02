@@ -203,25 +203,28 @@ app.post('/api/users', requireAuth, requireAdmin, async (req, res, next) => {
     }
 });
 
-// GET: Team members (admin gets all, member gets self)
 app.get('/api/users', requireAuth, async (req, res, next) => {
     try {
         const isAdmin = req.user.role === 'admin';
-        const where = isAdmin ? '' : 'WHERE u.id = ?';
-        const params = isAdmin ? [] : [req.user.id];
 
         const [rows] = await pool.execute(
             `SELECT u.*, GROUP_CONCAT(s.name ORDER BY s.name SEPARATOR ',') AS skill_names
              FROM users u
              LEFT JOIN user_skills us ON us.user_id = u.id
              LEFT JOIN skills s ON s.id = us.skill_id
-             ${where}
              GROUP BY u.id
-             ORDER BY u.id`,
-            params
+             ORDER BY u.id`
         );
 
-        res.json(rows.map(row => mapUser(row)));
+        res.json(rows.map(row => {
+            const user = mapUser(row);
+            if (!isAdmin && row.id !== req.user.id) {
+                // members see other people's name, email, skills only
+                user.google_connected = false;
+                user.google_email = null;
+            }
+            return user;
+        }));
     } catch (err) {
         next(err);
     }

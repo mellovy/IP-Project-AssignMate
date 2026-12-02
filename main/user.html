@@ -105,6 +105,7 @@
 
             <div class="section-header">
                 <span class="section-title">Team</span>
+                <input type="search" id="user-filter" class="user-filter-input" placeholder="Filter by name, email, or skill" oninput="handleUserFilter()" aria-label="Filter team members">
             </div>
 
             <div id="user-container" class="user-list">
@@ -119,6 +120,7 @@
                     <p>No team members yet &mdash; add one above!</p>
                 </div>
             </div>
+            <div id="user-pagination" class="pagination" hidden></div>
         </section>
 
     </main>
